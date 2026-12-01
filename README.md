@@ -290,7 +290,7 @@ The AI model is `@cf/zai-org/glm-4.7-flash` on **Cloudflare Workers AI**, which 
 - **Logged-in users only:** the page is behind `AuthGuard`, and the Worker also checks the login token with Supabase.
 - **Read-only tools:** the assistant can't create, change or delete anything. The tools read Supabase as the logged-in user, so the database rules (RLS) still apply.
 - **No invented recipes:** the assistant must look recipes up before answering and may only recommend recipes its tools returned. Any links the model writes itself are removed, and the page adds the real recipe links.
-- **Rate limit:** at most 5 AI requests per user per minute, for the assistant and the helper together.
+- **Rate limit:** at most 5 AI requests per user per minute, for the assistant and the helper together. The page counts them too: after the 5th request it shows a message, and it tells you how many seconds to wait before you can ask again.
 - **Free:** Workers AI includes 10,000 Neurons per day on the free plan. When they're used up, the assistant says to come back tomorrow, and nothing is charged.
 
 > **Note:** it's a small free model, so the answers are sometimes a bit odd. The page reminds users that the assistant can make mistakes.
@@ -318,6 +318,10 @@ FoodMates uses AI in both of the common ways:
 2. **Code:** if the answer was `NOT_FOOD`, stop and show *"That doesn't look like a recipe"*.
 3. **AI:** write the cooking steps and, at the same time, suggest the title, description, category, time and servings. Running both at once makes it faster.
 4. **Code:** check the suggested values with the same rules as the form and leave out anything that isn't valid.
+
+If the notes mention things that aren't food, for example *"protein shake with blueberries, milk, car"*, the helper simply leaves them out.
+
+The time and the number of people are read from the notes by the code (for example "20 min" or "for two"), because code is more reliable than the AI for that. If the notes don't say them, the AI guesses and the helper asks you to check them in the form.
 
 The code is in `worker/recipe-helper.js` and the endpoint is `POST /api/recipe-helper`. It uses the same login check, rate limit and free daily limit as the Kitchen Assistant.
 

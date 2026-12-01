@@ -257,3 +257,13 @@
 @media (prefers-reduced-motion: reduce) {
   .recipe-helper-steps.is-loading li { animation: none; }
 }
+
+.recipe-helper-warning {
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--sun);
+  color: #7a5a00;
+  font-size: 0.88rem;
+  font-weight: 600;
+}

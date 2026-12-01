@@ -18,13 +18,19 @@ const MAX_LINES = 25;
 const INGREDIENTS_PROMPT = `You turn a home cook's rough notes into a clean ingredient list for a recipe.
 Write one ingredient per line and always start it with an amount. If the notes give no amount, guess a usual one
 for the number of servings (for example "200 g pasta", "2 cloves garlic", "1 lemon").
+Follow any wishes in the notes when you choose the ingredients, for example "no sugar".
 Write only the list: no title, no numbers, no bullets, no other text.
-If the notes are not about cooking or food, write exactly: NOT_FOOD`;
+Any dish counts, also drinks, shakes, smoothies, snacks and unusual combinations.
+If the notes also mention objects that are not food (for example "car" or "phone"), leave them out of the list
+and add one last line like this: LEFT_OUT: car, phone
+Times ("5 min"), the number of people ("for two") and wishes ("no sugar") are not objects: never put them in LEFT_OUT.
+Only if the notes are clearly not about food or drinks at all (for example homework or a question about cars),
+write exactly: NOT_FOOD`;
 
 const INSTRUCTIONS_PROMPT = `You write clear cooking steps for a home recipe.
 Write 3 to 10 short steps, one step per line.
 Write only the steps: no title, no numbers, no bullets, no other text.
-Use only the given ingredients, plus water, salt, pepper and oil.`;
+Use only the given ingredients. Add water, salt, pepper or oil only if the dish really needs them.`;
 
 const DETAILS_PROMPT = `You fill in the details of a home recipe.
 Answer with only one JSON object and nothing else, like this:
@@ -43,17 +49,37 @@ export async function runRecipeHelper(env, { title, notes }) {
   // Step 1: ingredients
   const ingredientsText = await askModel(env, INGREDIENTS_PROMPT, recipeText);
 
-  // Step 2: stop here if the notes are not a recipe
-  const ingredients = toLines(ingredientsText);
+  // The words the model left out because they are not food (for example "car")
+  const lines = toLines(ingredientsText);
+  const leftOutLine = lines.find(line => /^LEFT_OUT\s*:/i.test(line)) ?? "";
+  const leftOut = leftOutLine
+    .replace(/^LEFT_OUT\s*:/i, "")
+    .split(",")
+    .map(word => word.trim())
+    .filter(word => word && !/^(none|nothing|-)$/i.test(word))
+    // Times, numbers of people and wishes like "no sugar" are not objects, even if the model lists them
+    .filter(word => !/\d|^no\s|\b(min|mins|minutes?|hours?|people|persons?|servings?|portions?)\b/i.test(word))
+    .slice(0, 5);
 
-  if (/NOT_FOOD/i.test(ingredientsText) || ingredients.length === 0) {
+  // Step 2: stop here if the notes are not a recipe
+  // Only stop when NOT_FOOD is the whole answer. A list that also mentions it is still a recipe.
+  const ingredients = lines.filter(line => !/NOT_FOOD|^LEFT_OUT\s*:/i.test(line));
+
+  if (ingredients.length === 0) {
     return { error: "That doesn't look like a recipe. Please describe a dish and its ingredients." };
   }
 
   steps.push(`Listed ${ingredients.length} ingredients`);
 
-  // Step 3: both tasks only need the ingredient list, so they run at the same time
-  const recipeWithIngredients = `${recipeText}\nIngredients:\n${ingredients.join("\n")}`;
+  // Step 3: both tasks only need the ingredient list, so they run at the same time.
+  // The left-out words are removed from the notes, so the steps don't mention them.
+  const cleanNotes = leftOut.reduce((text, word) => {
+    const escapedWord = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+    return text.replace(new RegExp(escapedWord, "gi"), "");
+  }, notes);
+  const recipeWithIngredients =
+    `Title: ${title || "(none)"}\nNotes: ${cleanNotes}\nIngredients:\n${ingredients.join("\n")}`;
 
   const [instructionsText, detailsText] = await Promise.all([
     askModel(env, INSTRUCTIONS_PROMPT, recipeWithIngredients),
@@ -67,6 +93,23 @@ export async function runRecipeHelper(env, { title, notes }) {
 
   // Step 4: check the AI values, so the form never gets something invalid
   const details = checkDetails(readJson(detailsText), title);
+
+  // The time and the number of people from the notes are more reliable than the AI's guess,
+  // so they win. The page asks the user to check the values the AI had to guess.
+  const fromNotes = readTimeAndServings(notes);
+  const guessed = [];
+
+  if (fromNotes.prepTime) {
+    details.prepTime = fromNotes.prepTime;
+  } else if (details.prepTime) {
+    guessed.push("time");
+  }
+
+  if (fromNotes.servings) {
+    details.servings = fromNotes.servings;
+  } else if (details.servings) {
+    guessed.push("servings");
+  }
   if (details.category || details.prepTime || details.description) {
     steps.push("Suggested the details" + (details.category ? ` (${details.category}` : "") +
       (details.prepTime ? `, ${details.prepTime} min` : "") + (details.category ? ")" : ""));
@@ -79,6 +122,7 @@ export async function runRecipeHelper(env, { title, notes }) {
       instructions: instructions.join("\n"),
     },
     steps,
+    guessed,
   };
 }
 
@@ -149,5 +193,26 @@ function checkDetails(details, userTitle) {
     category: category ?? "",
     prepTime: prepTime >= 1 && prepTime <= 1440 ? prepTime : "",
     servings: servings >= 1 && servings <= 50 ? servings : "",
+  };
+}
+
+const numberWords = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+
+// Finds the time and the number of people in notes like "about 1 hour 15 min, for two" or "serves 4"
+function readTimeAndServings(notes) {
+  const hours = notes.match(/(\d+(?:[.,]\d+)?)\s*(?:h|hrs?|hours?)\b/i);
+  const minutes = notes.match(/(\d+)\s*(?:m|mins?|minutes?)\b/i);
+  const prepTime = Math.round(
+    (hours ? Number(hours[1].replace(",", ".")) * 60 : 0) + (minutes ? Number(minutes[1]) : 0)
+  );
+
+  const people =
+    notes.match(/(\d+)\s*(?:people|persons?|servings?|portions?)\b/i) ||
+    notes.match(/\b(?:for|serves)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b/i);
+  const servings = people ? Number(numberWords[people[1].toLowerCase()] ?? people[1]) : 0;
+
+  return {
+    prepTime: prepTime >= 1 && prepTime <= 1440 ? prepTime : 0,
+    servings: servings >= 1 && servings <= 50 ? servings : 0,
   };
 }

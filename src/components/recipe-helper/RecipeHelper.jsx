@@ -17,6 +17,8 @@ export default function RecipeHelper({ title, onDraft }) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const [doneSteps, setDoneSteps] = useState([]);
+  // Values the notes didn't give, so the AI had to guess them: "time" and/or "servings"
+  const [guessed, setGuessed] = useState([]);
 
   const canSend = notes.trim().length >= 10 && !isLoading;
 
@@ -28,11 +30,13 @@ export default function RecipeHelper({ title, onDraft }) {
     setIsLoading(true);
     setError("");
     setDoneSteps([]);
+    setGuessed([]);
 
     try {
       const result = await recipeHelperApi.draft(title.trim(), notes.trim());
 
       setDoneSteps(result.steps);
+      setGuessed(result.guessed ?? []);
       onDraft(result.draft);
     } catch (err) {
       setError(err.message);
@@ -82,6 +86,14 @@ export default function RecipeHelper({ title, onDraft }) {
         <ul className="recipe-helper-steps" aria-label="What the helper did">
           {doneSteps.map(step => <li key={step}>{step}</li>)}
         </ul>
+      )}
+
+      {guessed.length > 0 && (
+        <p className="recipe-helper-warning" role="status">
+          ⚠ Your notes didn't say{" "}
+          {guessed.map(field => field === "time" ? "how long it takes" : "how many people it's for").join(" or ")},
+          so I guessed. Please check it in the form.
+        </p>
       )}
 
       {error && <p className="field-error" role="alert">{error}</p>}
