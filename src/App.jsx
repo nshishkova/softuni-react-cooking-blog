@@ -14,6 +14,7 @@ import Home from "./components/home/Home";
 import Catalog from "./components/catalog/Catalog";
 import RecipeDetails from "./components/recipe-details/RecipeDetails";
 import Profile from "./components/profile/Profile";
+import Assistant from "./components/assistant/Assistant";
 import NotFound from "./components/not-found/NotFound";
 import AuthGuard from "./components/guards/AuthGuard";
 import GuestGuard from "./components/guards/GuestGuard";
@@ -36,6 +37,7 @@ function App() {
           <Route path="/recipes/create" element={<RecipeCreate />} />
           <Route path="/recipes/:recipeId/edit" element={<RecipeEdit />} />
           <Route path="/profile" element={<Profile />} />
+          <Route path="/assistant" element={<Assistant />} />
           <Route path="/logout" element={<Logout />} />
         </Route>
 

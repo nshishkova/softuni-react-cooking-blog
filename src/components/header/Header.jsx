@@ -46,6 +46,9 @@ export default function Header() {
           <NavLink to="/recipes" className="nav-link" onClick={closeMenu}>
             Recipes
           </NavLink>
+          <NavLink to="/assistant" className="nav-link" onClick={closeMenu}>
+            Kitchen Assistant
+          </NavLink>
           <NavLink to="/about" className="nav-link" onClick={closeMenu}>
             About
           </NavLink>

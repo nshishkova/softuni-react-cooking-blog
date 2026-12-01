@@ -13,6 +13,10 @@ const getLoginMessage = (pathname) => {
     return "Please log in to edit a recipe.";
   }
 
+  if (pathname === "/assistant") {
+    return "Please log in to use the Kitchen Assistant.";
+  }
+
   if (pathname === "/profile") {
     return "Please log in to see your profile.";
   }
