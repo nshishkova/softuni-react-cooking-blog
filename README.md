@@ -259,6 +259,8 @@ Besides recipes, logged-in users can **comment** (and delete their own comments)
 
 The Kitchen Assistant is a chat page where you tell it what's in your fridge and how much time you have, and it suggests a FoodMates recipe to cook.
 
+It's only for logged-in users. They see **Kitchen Assistant** in the menu and a link to it on the Home page. Guests don't see the menu link. Instead, the Home page shows *"Log in to ask the Kitchen Assistant"*, which takes them to Login.
+
 ### Why it's an agent
 
 A normal AI feature sends one question and gets one answer. An **agent** gets a set of **tools** and decides by itself which ones to use, looks at the results and repeats until it can answer. The Kitchen Assistant has three tools:

@@ -1,6 +1,9 @@
 import { Link } from "react-router";
+import { useAuth } from "../../hooks/useAuth";
 
 export default function Home() {
+  const { isAuthenticated } = useAuth();
+
   return (
     <>
       <section className="hero container">
@@ -21,6 +24,16 @@ export default function Home() {
             <Link className="button button-primary" to="/recipes">
               Explore recipes <span aria-hidden="true">→</span>
             </Link>
+            {/* The Kitchen Assistant is only for logged-in users, so guests are asked to log in first */}
+            {isAuthenticated ? (
+              <Link className="text-link" to="/assistant">
+                Not sure what to cook? Ask the Kitchen Assistant <span aria-hidden="true">↗</span>
+              </Link>
+            ) : (
+              <Link className="text-link" to="/login">
+                Log in to ask the Kitchen Assistant <span aria-hidden="true">↗</span>
+              </Link>
+            )}
             {/* <a className="text-link" href="/recipes/create">
               Have a recipe to share? <span aria-hidden="true">↗</span>
             </a> */}
