@@ -7,7 +7,7 @@ export const categories = ["Breakfast", "Lunch", "Dinner", "Dessert"];
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_RESULTS = 6;
 
-// Tool descriptions for the model (OpenAI format, used by Workers AI)
+// The model reads these descriptions to decide which tool to call
 export const tools = [
   {
     type: "function",

@@ -2,7 +2,7 @@
 
 FoodMates is my project for the SoftUni ReactJS Regular Exam 2026.
 
-It's a cooking blog where people share their favorite recipes. You can browse and search recipes without an account. If you sign up, you can post your own recipes, leave comments, save the recipes you like and use two AI features: the **Kitchen Assistant**, an AI agent that suggests what to cook from the ingredients you have, and the **Recipe Helper**, an AI workflow that drafts a new recipe from your rough notes.
+It's a cooking blog where people share their favorite recipes. You can browse and search recipes without an account. If you sign up, you can post your own recipes, leave comments, save the recipes you like. There are also two AI features: the **Kitchen Assistant**, an AI agent that suggests what to cook, and the **Recipe Helper**, an AI workflow that drafts a recipe from your notes.
 
 **Live demo:** https://foodmates.nshishkovaa.workers.dev/
 
@@ -290,7 +290,7 @@ The AI model is `@cf/zai-org/glm-4.7-flash` on **Cloudflare Workers AI**, which 
 - **Logged-in users only:** the page is behind `AuthGuard`, and the Worker also checks the login token with Supabase.
 - **Read-only tools:** the assistant can't create, change or delete anything. The tools read Supabase as the logged-in user, so the database rules (RLS) still apply.
 - **No invented recipes:** the assistant must look recipes up before answering and may only recommend recipes its tools returned. Any links the model writes itself are removed, and the page adds the real recipe links.
-- **Rate limit:** at most 5 AI requests per user per minute, shared with the Recipe Helper.
+- **Rate limit:** at most 5 AI requests per user per minute, for the assistant and the helper together.
 - **Free:** Workers AI includes 10,000 Neurons per day on the free plan. When they're used up, the assistant says to come back tomorrow, and nothing is charged.
 
 > **Note:** it's a small free model, so the answers are sometimes a bit odd. The page reminds users that the assistant can make mistakes.
@@ -315,13 +315,13 @@ FoodMates uses AI in both of the common ways:
 ### The steps
 
 1. **AI:** turn the notes into an ingredient list with amounts. If the notes aren't about food, the model answers `NOT_FOOD`.
-2. **Code (gate):** if the answer was `NOT_FOOD`, stop and show *"That doesn't look like a recipe"*.
-3. **AI, two calls at the same time:** a) write the cooking steps, b) suggest the title, description, category, time and servings as JSON. Both only need the ingredient list, so they run in parallel.
-4. **Code:** check every suggested value with the same rules as the form (for example the category must be one of the four, the time 1 to 1440 minutes) and leave out anything that isn't valid.
+2. **Code:** if the answer was `NOT_FOOD`, stop and show *"That doesn't look like a recipe"*.
+3. **AI:** write the cooking steps and, at the same time, suggest the title, description, category, time and servings. Running both at once makes it faster.
+4. **Code:** check the suggested values with the same rules as the form and leave out anything that isn't valid.
 
 The code is in `worker/recipe-helper.js` and the endpoint is `POST /api/recipe-helper`. It uses the same login check, rate limit and free daily limit as the Kitchen Assistant.
 
-The model is `@cf/meta/llama-3.3-70b-instruct-fp8-fast`. The workflow doesn't need tool calling, so it uses a fast model that answers straight away. A draft takes about 5 to 10 seconds; with the assistant's model, which thinks before every answer, it took about 40.
+It uses a different free model from the assistant, one that answers straight away. A draft takes about 5–10 seconds instead of 40.
 
 ---
 

@@ -1,16 +1,15 @@
 // Recipe Helper: an AI workflow that turns rough notes into a draft for the "Share a recipe" form.
 //
-// Unlike the Kitchen Assistant (an agent), the model decides nothing about the steps here.
-// Our code runs the same fixed steps every time:
-//   1. AI: turn the notes into an ingredient list (or say the notes are not about food)
-//   2. Code: stop if the notes are not about food (a "gate")
-//   3. AI, in parallel: a) write the cooking steps  b) suggest title, description, category, time, servings
-//   4. Code: check every AI value and drop what is not valid
+// Unlike the Kitchen Assistant (an agent), the AI doesn't choose the steps here.
+// The code runs the same steps every time:
+//   1. AI: turn the notes into an ingredient list, or say the notes are not about food
+//   2. Code: stop if the notes are not about food
+//   3. AI: write the cooking steps and, at the same time, suggest the title, description, category, time and servings
+//   4. Code: check the suggested values and leave out anything that isn't valid
 
 import { categories } from "./tools.js";
 
-// A free Workers AI model. The steps are fixed and need no tool calling, so a fast model that
-// answers straight away fits better than the assistant's model, which thinks first (about 3 s instead of 40 s).
+// A free model that answers straight away. The assistant's model thinks first, which made a draft take 40 seconds.
 const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 
 export const MAX_NOTES_LENGTH = 1500;
@@ -44,7 +43,7 @@ export async function runRecipeHelper(env, { title, notes }) {
   // Step 1: ingredients
   const ingredientsText = await askModel(env, INGREDIENTS_PROMPT, recipeText);
 
-  // Step 2: gate. The workflow stops here for notes that are not a recipe.
+  // Step 2: stop here if the notes are not a recipe
   const ingredients = toLines(ingredientsText);
 
   if (/NOT_FOOD/i.test(ingredientsText) || ingredients.length === 0) {

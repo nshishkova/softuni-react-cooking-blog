@@ -210,12 +210,12 @@ export async function runAgent(context, chat) {
     }
   }
 
-  // Not reached: the last step has no tools, so the model has to answer
+  // Should not happen: on the last step the model can't use tools, so it has to answer
   return { reply: "Sorry, that took too many steps. Please try a simpler question.", steps, recipes: [] };
 }
 
-// The model answers in the OpenAI format: { choices: [{ message: { content, tool_calls } }] }.
-// Older Workers AI models use { response, tool_calls: [{ name, arguments }] }, so both are handled.
+// Reads the text and the tool calls from the model's answer.
+// Workers AI models answer in two different shapes, so both are handled.
 function readModelResponse(response) {
   const message = response?.choices?.[0]?.message;
   const content = message ? message.content : response?.response;
@@ -233,6 +233,7 @@ function readModelResponse(response) {
   return { content: cleanText(content), toolCalls };
 }
 
+// The model sends the tool arguments as a JSON string
 function parseArguments(args) {
   if (typeof args !== "string") {
     return args ?? {};
@@ -245,7 +246,7 @@ function parseArguments(args) {
   }
 }
 
-// Removes reasoning tags some models add and trims the text
+// Cleans the model's text: removes its thinking, any links and Markdown
 function cleanText(text) {
   if (typeof text !== "string") {
     return "";
@@ -253,8 +254,7 @@ function cleanText(text) {
 
   return text
     .replace(/<think>[\s\S]*?<\/think>/g, "")
-    // The page adds real recipe links itself, so remove any (possibly invented) links from the model:
-    // a line that is only a Markdown link, then "[text](url)" -> "text", then bare URLs
+    // Remove the links the model wrote, because they may be invented. The page adds the real recipe links.
     .replace(/^[ \t]*\[[^\]\n]*\]\([^)\n]*\)[ \t]*$/gm, "")
     .replace(/\[([^\]\n]*)\]\([^)\n]*\)/g, "$1")
     .replace(/\(?\bhttps?:\/\/\S+/gi, "")

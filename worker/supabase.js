@@ -1,6 +1,6 @@
 // Small helpers for calling Supabase from the Worker.
 
-// In production the key is a Worker secret (SUPABASE_ANON_KEY). In local development it is read from .env.
+// In production the key is a Worker secret (SUPABASE_ANON_KEY). In local development it is VITE_API_KEY from .env.local.
 export function getSupabaseKey(env) {
   return env.SUPABASE_ANON_KEY || env.VITE_API_KEY;
 }
