@@ -95,8 +95,8 @@ async function searchRecipes(args, context) {
   const category = categories.find(c => c.toLowerCase() === String(args.category ?? "").toLowerCase());
   const maxMinutes = Number.parseInt(args.max_prep_minutes, 10);
 
-  // Supabase filters by category and time. The ingredients column is JSON, which Supabase
-  // can't text-search, so the words are matched below in JavaScript.
+  // Supabase filters by category. The ingredients column is JSON, which Supabase can't text-search,
+  // so the words and the time limit are checked below in JavaScript.
   const filters = [
     "select=id,title,description,category,prepTime,servings,ingredients",
     "order=created_at.desc",
@@ -107,14 +107,10 @@ async function searchRecipes(args, context) {
     filters.push(`category=eq.${category}`);
   }
 
-  if (maxMinutes > 0) {
-    filters.push(`prepTime=lte.${maxMinutes}`);
-  }
-
   const rows = await supabaseGet(context, `/recipes?${filters.join("&")}`);
 
   // Keep recipes that match at least one word, the ones that match the most come first
-  const recipes = rows
+  const matches = rows
     .map(recipe => {
       const ingredients = toText(recipe.ingredients);
       const text = `${recipe.title} ${ingredients}`.toLowerCase();
@@ -132,19 +128,39 @@ async function searchRecipes(args, context) {
       };
     })
     .filter(recipe => words.length === 0 || recipe.matched.length > 0)
-    .sort((a, b) => b.matched.length - a.matched.length)
+    .sort((a, b) => b.matched.length - a.matched.length);
+
+  const hasTimeLimit = maxMinutes > 0;
+  const recipes = matches
+    .filter(recipe => !hasTimeLimit || recipe.prepTime <= maxMinutes)
     .slice(0, MAX_RESULTS);
 
   const details = [
     words.length > 0 ? words.join(", ") : "all recipes",
     category,
-    maxMinutes > 0 ? `max ${maxMinutes} min` : null,
+    hasTimeLimit ? `max ${maxMinutes} min` : null,
   ].filter(Boolean);
+  const label = `Searched recipes: ${details.join(" · ")} (${recipes.length} found)`;
 
-  return {
-    result: recipes.length > 0 ? { recipes } : { recipes: [], note: "No recipes found. Try fewer or different words." },
-    label: `Searched recipes: ${details.join(" · ")} (${recipes.length} found)`,
-  };
+  if (recipes.length > 0) {
+    return { result: { recipes }, label };
+  }
+
+  // Nothing fits the time limit: give the fastest recipes that match the rest, so the model can offer the closest one
+  if (hasTimeLimit && matches.length > 0) {
+    const closest = [...matches].sort((a, b) => a.prepTime - b.prepTime).slice(0, 3);
+
+    return {
+      result: {
+        recipes: [],
+        closest_recipes: closest,
+        note: `No recipe takes ${maxMinutes} minutes or less. closest_recipes are the fastest matches, but they take longer. Offer the user the closest one and say how long it takes.`,
+      },
+      label: `${label}, closest: ${closest.map(r => `${r.title} (${r.prepTime} min)`).join(", ")}`,
+    };
+  }
+
+  return { result: { recipes: [], note: "No recipes found. Try fewer or different words, or no category." }, label };
 }
 
 async function getRecipeDetails(args, context) {

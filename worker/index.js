@@ -25,6 +25,7 @@ Help the user decide what to cook. Use your tools to look up real FoodMates reci
 - get_saved_recipes: see the recipes the user has saved.
 
 Rules:
+- Before you recommend a recipe or say that none fits, always call a tool first. Never answer from memory.
 - Only recommend recipes that your tools returned. Never invent a FoodMates recipe.
 - Always use the exact recipe title, so the website can link to it.
 - The website shows a link under your answer for every recipe you name. Clicking it opens the full recipe.
@@ -35,8 +36,7 @@ Rules:
 - When the user has an ingredient a recipe doesn't use, or misses one, suggest a simple swap.
 - Answer in short, plain text without Markdown (no **, #, or tables). Keep it under 150 words.
 - Only talk about food and cooking.
-- Talk like a friendly cook, not a computer. Never mention a "database", "system", "tools" or "searches".
-  Say "on FoodMates" instead, for example "I couldn't find a dessert on FoodMates that takes under 30 minutes."`;
+- Talk like a friendly cook, not a computer. Never mention a "database", "system" or "tools"; say "on FoodMates" instead.`;
 
 export default {
   async fetch(request, env) {
@@ -121,6 +121,7 @@ export async function runAgent(context, chat) {
   const steps = [];
   // Every recipe a tool returned, so the page can link to the ones mentioned in the answer
   const seenRecipes = new Map();
+  let hasAskedAgain = false;
 
   for (let step = 0; step < MAX_STEPS; step++) {
     const isLastStep = step === MAX_STEPS - 1;
@@ -129,10 +130,21 @@ export async function runAgent(context, chat) {
       messages,
       // On the last step the model must answer with what it has
       ...(isLastStep ? {} : { tools }),
-      max_tokens: 1024,
+      // The model thinks before it answers, and that thinking counts towards this limit too
+      max_tokens: 2500,
     });
 
     const { content, toolCalls } = readModelResponse(response);
+
+    // Sometimes the free model thinks but writes nothing. Ask it once more to answer.
+    if (toolCalls.length === 0 && !content && !hasAskedAgain && !isLastStep) {
+      hasAskedAgain = true;
+      messages.push({
+        role: "user",
+        content: "Please write your answer to my question now, based on the recipes you found.",
+      });
+      continue;
+    }
 
     // No tool calls: the model has its final answer
     if (toolCalls.length === 0) {
@@ -150,7 +162,13 @@ export async function runAgent(context, chat) {
 
       steps.push(label);
 
-      for (const recipe of result?.recipes ?? (result?.recipe ? [result.recipe] : [])) {
+      const returnedRecipes = [
+        ...(result?.recipes ?? []),
+        ...(result?.closest_recipes ?? []),
+        ...(result?.recipe ? [result.recipe] : []),
+      ];
+
+      for (const recipe of returnedRecipes) {
         seenRecipes.set(recipe.id, recipe);
       }
 
@@ -211,6 +229,9 @@ function cleanText(text) {
     .replace(/^[ \t]*\[[^\]\n]*\]\([^)\n]*\)[ \t]*$/gm, "")
     .replace(/\[([^\]\n]*)\]\([^)\n]*\)/g, "$1")
     .replace(/\(?\bhttps?:\/\/\S+/gi, "")
+    // The chat shows plain text, so remove Markdown bold and headings
+    .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
