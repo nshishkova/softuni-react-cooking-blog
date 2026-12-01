@@ -1,3 +1,5 @@
+import { expireSession, getSession, saveSession } from "./session";
+
 const baseUrl = "https://wdbphrvyoroyjmpwkelo.supabase.co";
 const restUrl = `${baseUrl}/rest/v1`;
 const authUrl = `${baseUrl}/auth/v1`;
@@ -5,13 +7,15 @@ const storageUrl = `${baseUrl}/storage/v1/object/images`;
 const publicStorageUrl = `${baseUrl}/storage/v1/object/public/images`;
 
 async function baseRequest(url, path = "/", method = "GET", data = null, opts = {}) {
+    const accessToken = await getAccessToken();
+
     const options = {
         ...opts,
         headers: {
             ...opts.headers,
             apiKey: import.meta.env.VITE_API_KEY,
             Prefer: "return=representation",
-            ...getAuthHeader()
+            ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         },
     };
 
@@ -24,7 +28,17 @@ async function baseRequest(url, path = "/", method = "GET", data = null, opts = 
         options.body = data instanceof File ? data : JSON.stringify(data);
     }
 
-    const response = await fetch(`${url}${path}`, options);
+    let response = await fetch(`${url}${path}`, options);
+
+    // The token was rejected (e.g. expired while the tab was asleep): renew it and try once more
+    if (response.status === 401 && accessToken) {
+        const session = await refreshSession();
+
+        if (session) {
+            options.headers.Authorization = `Bearer ${session.access_token}`;
+            response = await fetch(`${url}${path}`, options);
+        }
+    }
 
     if (!response.ok) {
         throw new Error(await getErrorMessage(response));
@@ -70,11 +84,77 @@ async function getErrorMessage(response) {
     }
 }
 
-function getAuthHeader() {
-    const auth = localStorage.getItem("auth");
-    const accessToken = auth ? JSON.parse(auth)?.access_token : null;
+// The Supabase login token is valid for about one hour. With the refresh token from the login,
+// we get a new one shortly before it runs out, so the user stays logged in.
+const refreshMargin = 60; // seconds before the token expires
 
-    return {
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-    };
+// Returns a valid login token, or null for guests
+export async function getAccessToken() {
+    const session = getSession();
+
+    if (!session?.access_token) {
+        return null;
+    }
+
+    const now = Date.now() / 1000;
+    const isAboutToExpire = session.expires_at && now > session.expires_at - refreshMargin;
+
+    if (!isAboutToExpire) {
+        return session.access_token;
+    }
+
+    const newSession = await refreshSession();
+
+    return newSession?.access_token ?? null;
+}
+
+// When several requests need a new token at the same time, they share one refresh request
+let refreshPromise = null;
+
+export function refreshSession() {
+    if (!refreshPromise) {
+        refreshPromise = requestNewSession().finally(() => {
+            refreshPromise = null;
+        });
+    }
+
+    return refreshPromise;
+}
+
+async function requestNewSession() {
+    const session = getSession();
+
+    if (!session?.refresh_token) {
+        expireSession();
+        return null;
+    }
+
+    try {
+        const response = await fetch(`${authUrl}/token?grant_type=refresh_token`, {
+            method: "POST",
+            headers: {
+                apiKey: import.meta.env.VITE_API_KEY,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ refresh_token: session.refresh_token }),
+        });
+
+        if (!response.ok) {
+            // Supabase says the login can't be renewed (e.g. logged out elsewhere): log out here too.
+            // Server errors (5xx) are temporary, so the user stays logged in.
+            if (response.status < 500) {
+                expireSession();
+            }
+
+            return null;
+        }
+
+        const newSession = await response.json();
+        saveSession(newSession);
+
+        return newSession;
+    } catch {
+        // No internet: keep the login, the request will show its usual error
+        return null;
+    }
 }

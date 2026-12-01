@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
 export default function usePersistedState(key, initialState) {
     const [state, setState] = useState(() => {
@@ -10,17 +10,16 @@ export default function usePersistedState(key, initialState) {
         return initialState;
     });
 
-    const setPersistedState = (value) => {
-        let resultState = value;
+    // useCallback keeps the same function between renders, so it can be used inside useEffect
+    const setPersistedState = useCallback((value) => {
+        setState(currentState => {
+            const resultState = typeof value === "function" ? value(currentState) : value;
 
-        if (typeof value === "function") {
-            resultState = value(state);
-        }
+            localStorage.setItem(key, JSON.stringify(resultState));
 
-        localStorage.setItem(key, JSON.stringify(resultState));
-
-        setState(resultState);
-    };
+            return resultState;
+        });
+    }, [key]);
 
     return [state, setPersistedState];
 }

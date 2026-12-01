@@ -159,7 +159,8 @@ FoodMates is a place where home cooks can find simple recipes and share their ow
 - **Where the session is stored:** in `localStorage`, using my own hook `usePersistedState`. It works like `useState`, but it also saves the value in the browser.
 - **After a page refresh:** the hook reads the saved login when the app starts, so you stay logged in.
 
-> **Note:** The Supabase token is valid for about one hour. If something stops working after a long session, just log out and log in again.
+- **Staying logged in:** the Supabase login token is valid for one hour. Together with it, Supabase sends a refresh token. Shortly before the login token runs out, the shared request function (`utils/request.js`) uses the refresh token to get a new one, so you stay logged in. If a request is still rejected, the app gets a new token and tries once more.
+- **When the login can't be renewed** (for example, you logged out on another device): the app logs you out and shows *"Your login has expired. Please log in again."* `utils/session.js` tells `AuthContext` about every change, so the header and the guards update straight away. Other open tabs are kept in sync too.
 
 ---
 
@@ -423,7 +424,7 @@ src/
 ├── components/   One folder per page or component (catalog, recipe-details, header, guards, ...)
 ├── contexts/     AuthContext and CommentContext
 ├── hooks/        useAuth and usePersistedState
-├── utils/        The shared request function and the form validation
+├── utils/        The shared request function, the saved login (session) and the form validation
 ├── App.jsx       All the routes
 └── main.jsx      Starts the app
 
@@ -441,7 +442,7 @@ public/
 
 - **Components** show the pages. Page components load their own data; small components like the recipe card get their data through props.
 - **The `api` folder** is the only place in the React app that talks to Supabase or to the Worker. Components call simple functions like `recipeApi.getAll()` instead of writing `fetch` themselves.
-- **One shared request function** (`utils/request.js`) adds the API key and the login token to every request and turns Supabase errors into readable messages.
+- **One shared request function** (`utils/request.js`) adds the API key and the login token to every request, renews the login token before it expires, and turns Supabase errors into readable messages.
 - **State:** the login lives in `AuthContext` (and in `localStorage`), the comments of the open recipe live in `CommentContext`, and everything else (form values, loading, errors) stays inside the page that uses it.
 - **Validation** lives in `utils`, so the Share and Edit forms use exactly the same rules.
 - **The Worker** (`worker/`) is the only part that runs on a server. It keeps the AI out of the browser and checks the login and the rate limit before the agent runs.

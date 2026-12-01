@@ -10,7 +10,7 @@ const suggestions = [
 ];
 
 export default function Assistant() {
-  const { accessToken, user } = useAuth();
+  const { user } = useAuth();
   // Each message: { role: "user" | "assistant", content, steps?, recipes?, isError? }
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
@@ -40,7 +40,7 @@ export default function Assistant() {
     setIsLoading(true);
 
     try {
-      const result = await assistantApi.ask(message, history, accessToken);
+      const result = await assistantApi.ask(message, history);
 
       setMessages(state => [
         ...state,
