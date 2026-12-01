@@ -180,3 +180,80 @@
     max-width: 95%;
   }
 }
+
+/* Recipe Helper (AI workflow) on the Share a recipe form */
+.recipe-helper {
+  margin-bottom: 28px;
+  padding: 20px;
+  border: 1px dashed var(--green);
+  border-radius: 14px;
+  background: var(--green-pale);
+}
+
+.recipe-helper-heading {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin-bottom: 12px;
+}
+
+.recipe-helper-heading h2 {
+  margin: 0 0 4px;
+  font-size: 1.15rem;
+}
+
+.recipe-helper-heading p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.recipe-helper textarea {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  background: var(--surface);
+}
+
+.recipe-helper-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.recipe-helper-note {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.recipe-helper-steps {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.88rem;
+}
+
+.recipe-helper-steps li::before {
+  content: "✓ ";
+  color: var(--green);
+  font-weight: 700;
+}
+
+.recipe-helper-steps.is-loading li {
+  color: var(--muted);
+  animation: recipe-helper-pulse 1.4s ease-in-out infinite;
+}
+
+.recipe-helper-steps.is-loading li::before {
+  content: "… ";
+}
+
+@keyframes recipe-helper-pulse {
+  50% { opacity: 0.45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recipe-helper-steps.is-loading li { animation: none; }
+}

@@ -3,7 +3,7 @@
 
 import { supabaseGet } from "./supabase.js";
 
-const categories = ["Breakfast", "Lunch", "Dinner", "Dessert"];
+export const categories = ["Breakfast", "Lunch", "Dinner", "Dessert"];
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_RESULTS = 6;
 

@@ -5,6 +5,7 @@ import { recipeApi } from "../../api";
 import { getImageUrl, storageRequest } from "../../utils/request";
 import { useAuth } from "../../hooks/useAuth";
 import { categories, isValidUrl, validateRecipe } from "../../utils/recipe-form";
+import RecipeHelper from "../recipe-helper/RecipeHelper";
 
 // Uploaded once to the "images" bucket in Supabase Storage
 const sampleImage = getImageUrl("sample-recipe.jpeg");
@@ -55,6 +56,23 @@ export default function RecipeCreate() {
 
     setImageFile(file || null);
     setPreviewUrl(file ? URL.createObjectURL(file) : null);
+  };
+
+  // The Recipe Helper (AI workflow) suggested values: put them into the form for the user to check
+  const draftHandler = (draft) => {
+    setValues(state => {
+      const newValues = { ...state };
+
+      for (const [name, value] of Object.entries(draft)) {
+        if (value !== "" && name in newValues) {
+          newValues[name] = String(value);
+        }
+      }
+
+      return newValues;
+    });
+    setErrors({});
+    toast.success("Draft ready! Please check every field before you publish.");
   };
 
   const submitHandler = async (e) => {
@@ -112,6 +130,8 @@ export default function RecipeCreate() {
       </section>
       <section className="editor-layout">
         <form className="design-form editor-form" onSubmit={submitHandler} noValidate>
+          <RecipeHelper title={values.title} onDraft={draftHandler} />
+
           <div className="form-section-title">
             <span>01</span>
             <div>

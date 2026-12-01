@@ -1,11 +1,14 @@
-// Cloudflare Worker: the backend for the Kitchen Assistant (POST /api/assistant).
+// Cloudflare Worker: the backend for the AI features:
+// - POST /api/assistant: the Kitchen Assistant, an AI agent (this file)
+// - POST /api/recipe-helper: the Recipe Helper, an AI workflow (recipe-helper.js)
 // Every other request is served from the static React build.
 //
-// The assistant is an AI agent: the model gets a set of tools, decides which ones to call,
+// The Kitchen Assistant is an AI agent: the model gets a set of tools, decides which ones to call,
 // sees their results, and repeats until it can answer the user.
 
 import { tools, runTool } from "./tools.js";
 import { getUser } from "./supabase.js";
+import { runRecipeHelper, MAX_NOTES_LENGTH } from "./recipe-helper.js";
 
 // Free Workers AI model that supports tool calling
 const MODEL = "@cf/zai-org/glm-4.7-flash";
@@ -38,16 +41,23 @@ Rules:
 - Only talk about food and cooking.
 - Talk like a friendly cook, not a computer. Never mention a "database", "system" or "tools"; say "on FoodMates" instead.`;
 
+// Each AI endpoint and the function that handles it
+const routes = {
+  "/api/assistant": handleAssistant,
+  "/api/recipe-helper": handleRecipeHelper,
+};
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const handler = routes[url.pathname];
 
-    if (url.pathname === "/api/assistant") {
+    if (handler) {
       if (request.method !== "POST") {
         return json({ error: "Method not allowed." }, 405);
       }
 
-      return handleAssistant(request, env);
+      return handleAiRequest(request, env, handler);
     }
 
     if (url.pathname.startsWith("/api/")) {
@@ -58,25 +68,27 @@ export default {
   },
 };
 
-async function handleAssistant(request, env) {
+// The checks every AI endpoint needs, before and after its own work
+async function handleAiRequest(request, env, handler) {
   // 1. Only logged-in users: check the Supabase access token sent by the browser
   const accessToken = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "");
   const user = accessToken ? await getUser(env, accessToken) : null;
 
   if (!user) {
-    return json({ error: "Please log in to use the Kitchen Assistant." }, 401);
+    return json({ error: "Please log in to use the AI features." }, 401);
   }
 
-  // 2. Rate limit per user, so one person can't use up the free daily AI allowance
+  // 2. Rate limit per user, so one person can't use up the free daily AI allowance.
+  //    The assistant and the recipe helper share the same limit.
   if (env.ASSISTANT_LIMITER) {
     const { success } = await env.ASSISTANT_LIMITER.limit({ key: user.id });
 
     if (!success) {
-      return json({ error: "You're sending messages very fast. Please wait a minute and try again." }, 429);
+      return json({ error: "You're sending requests very fast. Please wait a minute and try again." }, 429);
     }
   }
 
-  // 3. Read and check the chat sent by the browser
+  // 3. Read the JSON sent by the browser
   let body;
   try {
     body = await request.json();
@@ -84,7 +96,24 @@ async function handleAssistant(request, env) {
     return json({ error: "Invalid request." }, 400);
   }
 
-  const message = typeof body?.message === "string" ? body.message.trim() : "";
+  // 4. Let the endpoint do its work
+  try {
+    return await handler(body ?? {}, { env, accessToken, user });
+  } catch (error) {
+    console.error(`${new URL(request.url).pathname} failed:`, error);
+
+    // Workers AI error 4006: the free daily allowance (10,000 Neurons) is used up
+    if (/4006|neurons/i.test(String(error?.message))) {
+      return json({ error: "The AI has reached its free daily limit. Please try again tomorrow." }, 503);
+    }
+
+    return json({ error: "The AI is not available right now. Please try again later." }, 502);
+  }
+}
+
+// Kitchen Assistant (AI agent)
+async function handleAssistant(body, context) {
+  const message = typeof body.message === "string" ? body.message.trim() : "";
   if (!message || message.length > MAX_MESSAGE_LENGTH) {
     return json({ error: `Please write a message of up to ${MAX_MESSAGE_LENGTH} characters.` }, 400);
   }
@@ -94,23 +123,23 @@ async function handleAssistant(request, env) {
     .slice(-MAX_HISTORY)
     .map(item => ({ role: item.role, content: item.content.slice(0, 2000) }));
 
-  // 4. Run the agent
-  const context = { env, accessToken, user };
+  const result = await runAgent(context, [...history, { role: "user", content: message }]);
 
-  try {
-    const result = await runAgent(context, [...history, { role: "user", content: message }]);
+  return json(result);
+}
 
-    return json(result);
-  } catch (error) {
-    console.error("Kitchen Assistant failed:", error);
+// Recipe Helper (AI workflow)
+async function handleRecipeHelper(body, context) {
+  const title = typeof body.title === "string" ? body.title.trim().slice(0, 60) : "";
+  const notes = typeof body.notes === "string" ? body.notes.trim() : "";
 
-    // Workers AI error 4006: the free daily allowance (10,000 Neurons) is used up
-    if (/4006|neurons/i.test(String(error?.message))) {
-      return json({ error: "The assistant has reached its free daily limit. Please try again tomorrow." }, 503);
-    }
-
-    return json({ error: "The assistant is not available right now. Please try again later." }, 502);
+  if (notes.length < 10 || notes.length > MAX_NOTES_LENGTH) {
+    return json({ error: `Please write between 10 and ${MAX_NOTES_LENGTH} characters about your recipe.` }, 400);
   }
+
+  const result = await runRecipeHelper(context.env, { title, notes });
+
+  return json(result, result.error ? 422 : 200);
 }
 
 // The agent loop: ask the model, run the tools it asks for, send the results back, repeat.

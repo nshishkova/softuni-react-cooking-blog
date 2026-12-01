@@ -2,7 +2,7 @@
 
 FoodMates is my project for the SoftUni ReactJS Regular Exam 2026.
 
-It's a cooking blog where people share their favorite recipes. You can browse and search recipes without an account. If you sign up, you can post your own recipes, leave comments, save the recipes you like and ask the **Kitchen Assistant**, an AI agent that suggests what to cook from the ingredients you have.
+It's a cooking blog where people share their favorite recipes. You can browse and search recipes without an account. If you sign up, you can post your own recipes, leave comments, save the recipes you like and use two AI features: the **Kitchen Assistant**, an AI agent that suggests what to cook from the ingredients you have, and the **Recipe Helper**, an AI workflow that drafts a new recipe from your rough notes.
 
 **Live demo:** https://foodmates.nshishkovaa.workers.dev/
 
@@ -19,6 +19,8 @@ You can log in with this demo account:
 Or register your own account. To check that only the author can edit or delete a recipe, open a recipe from the demo account while logged in as a different user.
 
 To try the Kitchen Assistant, log in, click **Kitchen Assistant** in the menu and ask something like *"I have chicken, rice and spinach. What can I cook?"*
+
+To try the Recipe Helper, open **Share a Recipe**, write a few notes about a dish in the **Draft it with AI** box and click **Fill the form**.
 
 ### Sample recipe
 
@@ -62,8 +64,8 @@ Mix the sauce with the pasta and top with fresh basil.
 - Supabase (database, login and image storage)
 - React Toastify (pop-up messages)
 - Plain CSS
-- Cloudflare Workers (hosting and the Kitchen Assistant backend)
-- Cloudflare Workers AI (the free AI model behind the Kitchen Assistant)
+- Cloudflare Workers (hosting and the backend for the AI features)
+- Cloudflare Workers AI (the free AI models behind the Kitchen Assistant and the Recipe Helper)
 
 ---
 
@@ -288,10 +290,38 @@ The AI model is `@cf/zai-org/glm-4.7-flash` on **Cloudflare Workers AI**, which 
 - **Logged-in users only:** the page is behind `AuthGuard`, and the Worker also checks the login token with Supabase.
 - **Read-only tools:** the assistant can't create, change or delete anything. The tools read Supabase as the logged-in user, so the database rules (RLS) still apply.
 - **No invented recipes:** the assistant must look recipes up before answering and may only recommend recipes its tools returned. Any links the model writes itself are removed, and the page adds the real recipe links.
-- **Rate limit:** at most 5 messages per user per minute.
+- **Rate limit:** at most 5 AI requests per user per minute, shared with the Recipe Helper.
 - **Free:** Workers AI includes 10,000 Neurons per day on the free plan. When they're used up, the assistant says to come back tomorrow, and nothing is charged.
 
 > **Note:** it's a small free model, so the answers are sometimes a bit odd. The page reminds users that the assistant can make mistakes.
+
+---
+
+## 7b. Recipe Helper (AI Workflow)
+
+On the **Share a Recipe** page there's a **Draft it with AI** box. You write a few rough notes, for example *"my grandma's pasta, garlic, some cream, parmesan, a bit of spinach, about 20 min, for two"*, and the helper fills in the form: title, description, category, time, servings, ingredients and steps. You check everything and change what you like before you publish. Nothing is saved until you click **Publish**.
+
+### Agent vs workflow
+
+FoodMates uses AI in both of the common ways:
+
+| | Kitchen Assistant (agent) | Recipe Helper (workflow) |
+|---|---|---|
+| Who decides the steps | The AI model: it picks which tools to use and how often | My code: the same fixed steps every time |
+| Tools | Yes (search recipes, recipe details, saved recipes) | No |
+| AI calls | 1 to 5, depending on the question | Always 3 |
+| Good for | Open questions where the path isn't known in advance | A task that can be written down as a list of steps |
+
+### The steps
+
+1. **AI:** turn the notes into an ingredient list with amounts. If the notes aren't about food, the model answers `NOT_FOOD`.
+2. **Code (gate):** if the answer was `NOT_FOOD`, stop and show *"That doesn't look like a recipe"*.
+3. **AI, two calls at the same time:** a) write the cooking steps, b) suggest the title, description, category, time and servings as JSON. Both only need the ingredient list, so they run in parallel.
+4. **Code:** check every suggested value with the same rules as the form (for example the category must be one of the four, the time 1 to 1440 minutes) and leave out anything that isn't valid.
+
+The code is in `worker/recipe-helper.js` and the endpoint is `POST /api/recipe-helper`. It uses the same login check, rate limit and free daily limit as the Kitchen Assistant.
+
+The model is `@cf/meta/llama-3.3-70b-instruct-fp8-fast`. The workflow doesn't need tool calling, so it uses a fast model that answers straight away. A draft takes about 5 to 10 seconds; with the assistant's model, which thinks before every answer, it took about 40.
 
 ---
 
@@ -368,7 +398,7 @@ useEffect(() => {
 
 1. A visitor opens FoodMates, looks through the recipes and searches for something to cook.
 2. They open a recipe and read the ingredients, steps and comments.
-3. They sign up and share a recipe of their own with a photo.
+3. They sign up and share a recipe of their own with a photo, letting the Recipe Helper draft it from a few notes.
 4. They comment on someone else's recipe and save it.
 5. They ask the Kitchen Assistant what to cook tonight with the ingredients they have.
 6. They open My Profile to see their recipes and saved ones, then log out.
@@ -403,7 +433,7 @@ The other settings (AI binding, rate limit, Supabase URL) are in `wrangler.jsonc
 
 ## Overview
 
-FoodMates is a single-page React app. Its data comes from Supabase. The Kitchen Assistant goes through my own Cloudflare Worker, which talks to the AI model and to Supabase:
+FoodMates is a single-page React app. Its data comes from Supabase. The AI features go through my own Cloudflare Worker, which talks to the AI models and to Supabase:
 
 ```text
 React app  ──fetch──▶  Supabase
@@ -411,16 +441,16 @@ React app  ──fetch──▶  Supabase
     │                   ├── Database  (recipes, comments, saved_recipes)
     │                   └── Storage   (recipe photos)
     │
-    └──POST /api/assistant──▶  Cloudflare Worker (worker/)
-                                 ├── Workers AI  (the AI model)
-                                 └── Supabase    (the agent's tools read recipes)
+    └──POST /api/assistant ──────▶  Cloudflare Worker (worker/)
+       POST /api/recipe-helper ──▶    ├── Workers AI  (the AI models)
+                                      └── Supabase    (the agent's tools read recipes)
 ```
 
 ## Folders
 
 ```text
 src/
-├── api/          Functions that talk to Supabase (auth, recipes, comments, saved recipes)
+├── api/          Functions that talk to Supabase (auth, recipes, comments, saved recipes) and to the Worker (assistant, recipe helper)
 ├── components/   One folder per page or component (catalog, recipe-details, header, guards, ...)
 ├── contexts/     AuthContext and CommentContext
 ├── hooks/        useAuth and usePersistedState
@@ -429,9 +459,10 @@ src/
 └── main.jsx      Starts the app
 
 worker/
-├── index.js      The /api/assistant endpoint: login check, rate limit and the agent loop
-├── tools.js      The agent's tools (search recipes, recipe details, saved recipes)
-└── supabase.js   Helpers for calling Supabase from the Worker
+├── index.js          The AI endpoints (login check, rate limit) and the agent loop
+├── recipe-helper.js  The Recipe Helper workflow
+├── tools.js          The agent's tools (search recipes, recipe details, saved recipes)
+└── supabase.js       Helpers for calling Supabase from the Worker
 
 public/
 ├── styles/       CSS files
@@ -445,7 +476,7 @@ public/
 - **One shared request function** (`utils/request.js`) adds the API key and the login token to every request, renews the login token before it expires, and turns Supabase errors into readable messages.
 - **State:** the login lives in `AuthContext` (and in `localStorage`), the comments of the open recipe live in `CommentContext`, and everything else (form values, loading, errors) stays inside the page that uses it.
 - **Validation** lives in `utils`, so the Share and Edit forms use exactly the same rules.
-- **The Worker** (`worker/`) is the only part that runs on a server. It keeps the AI out of the browser and checks the login and the rate limit before the agent runs.
+- **The Worker** (`worker/`) is the only part that runs on a server. It keeps the AI out of the browser and checks the login and the rate limit before the agent or the workflow runs.
 
 ## Data Model
 
@@ -464,4 +495,4 @@ saved_recipes  id, recipe_id, user_id, created_at
 
 # Credits
 
-The design of the app (layout, colors and styles) was created with the help of Claude and ChatGPT. The Kitchen Assistant was built with the help of Claude Code.
+The design of the app (layout, colors and styles) was created with the help of Claude and ChatGPT. The Kitchen Assistant and the Recipe Helper were built with the help of Claude Code.
